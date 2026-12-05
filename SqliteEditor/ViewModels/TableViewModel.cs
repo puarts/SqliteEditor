@@ -10,7 +10,9 @@ using System.Linq;
 using System.Reactive.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using System.Windows.Data;
 using System.Windows.Documents;
+using System.Windows.Threading;
 
 namespace SqliteEditor.ViewModels
 {
@@ -31,6 +33,41 @@ namespace SqliteEditor.ViewModels
             _schema = schema;
             _dirtySourceTable = data.Copy();
             DatabasePath = mainViewModel.DatabasePath.ActualPath.Value;
+            FilteredRows = new EditableDataViewCollection(_dataTable.DefaultView);
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            string? activeFilter = null;
+            bool refreshPending = false;
+
+            void ApplyFilter(string? filter)
+            {
+                var matches = string.IsNullOrWhiteSpace(filter)
+                    ? null
+                    : SqliteUtility.SelectMatchingRows(DatabasePath, _dataTable, filter);
+                FilteredRows.Filter = matches is null ? null : item =>
+                    ((DataRowView)item).IsNew || matches.Contains(((DataRowView)item).Row);
+                activeFilter = filter;
+            }
+
+            void RefreshFilterAfterChange(object? sender, DataRowChangeEventArgs e)
+            {
+                if (string.IsNullOrWhiteSpace(activeFilter) || refreshPending) return;
+                refreshPending = true;
+                dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                {
+                    refreshPending = false;
+                    try
+                    {
+                        ApplyFilter(activeFilter);
+                    }
+                    catch (Exception exception)
+                    {
+                        errorLogAction(exception.Message);
+                    }
+                }));
+            }
+
+            _dataTable.RowChanged += RefreshFilterAfterChange;
+            _dataTable.RowDeleted += RefreshFilterAfterChange;
 
             foreach (DataColumn col in _dataTable.Columns)
             {
@@ -50,33 +87,20 @@ namespace SqliteEditor.ViewModels
                 var view = _dataTable.DefaultView;
                 try
                 {
-                    List<string> actualFilters = new List<string>();
-                    if (!string.IsNullOrEmpty(filter))
-                    {
-                        actualFilters.Add(filter);
-                    }
+                    List<string> nameFilters = new List<string>();
                     if (!string.IsNullOrEmpty(nameFilter))
                     {
-                        List<string> nameFilters = new List<string>();
                         foreach (var name in nameFilter.Split(" ", StringSplitOptions.RemoveEmptyEntries))
                         {
                             nameFilters.Add($"name like '%{name}%'");
                         }
-                        actualFilters.Add("(" + string.Join(" or ", nameFilters) + ")");
                     }
-                    var rowFilter = string.Join(" and ", actualFilters);
-
-                    rowFilter = rowFilter
-                        // RowFilter では != が使えない。<>が代わり
-                        .Replace("!=", "<>")
-                        // ダブルクォーテーションは RowFiletr に使用できないのでシングルクォーテーションに置き換える
-                        .Replace("\"", "'");
-                    view.RowFilter = rowFilter;
+                    view.RowFilter = nameFilters.Count == 0 ? "" : "(" + string.Join(" or ", nameFilters) + ")";
+                    ApplyFilter(filter);
                 }
                 catch (Exception exception)
                 {
                     errorLogAction(exception.Message);
-                    view.RowFilter = "";
                 }
             }).AddTo(Disposer);
         }
@@ -89,6 +113,7 @@ namespace SqliteEditor.ViewModels
 
         public ReactiveProperty<string?> RowFilter { get; } = new();
         public ReactiveProperty<string?> RowNameFilter { get; } = new();
+        public ListCollectionView FilteredRows { get; }
 
         public DataTable DataTable
         {

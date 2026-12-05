@@ -96,7 +96,8 @@
                     Grid.Column="1"
                     AcceptsReturn="False"
                     KeyDown="RowFilterBox_KeyDown"
-                    Text="{Binding SelectedTable.Value.RowFilter.Value}" />
+                    Text="{Binding SelectedTable.Value.RowFilter.Value}"
+                    ToolTip="SQLite の WHERE に続く条件を入力します。例: &quot;フィアナ&quot; in (name1,name2)" />
             </Grid>
             <ListView
                 Grid.Row="1"
@@ -119,7 +120,8 @@
                 AutoGenerateColumns="True"
                 CellEditEnding="DataTableGrid_CellEditEnding"
                 ColumnWidth="60"
-                ItemsSource="{Binding SelectedTable.Value.DataTable.DefaultView}"
+                AutoGeneratingColumn="DataTableGrid_AutoGeneratingColumn"
+                ItemsSource="{Binding SelectedTable.Value.FilteredRows}"
                 PreviewKeyDown="DataGrid_KeyDown"
                 SelectedItem="{Binding SelectedRow.Value}">
                 <DataGrid.ContextMenu>

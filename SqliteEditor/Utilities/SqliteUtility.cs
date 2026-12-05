@@ -210,6 +210,86 @@ namespace SqliteEditor.Utilities
             return table;
         }
 
+        public static HashSet<DataRow> SelectMatchingRows(string dbPath, DataTable table, string filter)
+        {
+            static string QuoteIdentifier(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
+
+            var tableName = QuoteIdentifier(table.TableName);
+            var rowIdName = "__sqliteeditor_filter_row_id";
+            while (table.Columns.Cast<DataColumn>().Any(column =>
+                string.Equals(column.ColumnName, rowIdName, StringComparison.OrdinalIgnoreCase)))
+            {
+                rowIdName += "_";
+            }
+            var rowId = QuoteIdentifier(rowIdName);
+            var connectionString = new SQLiteConnectionStringBuilder { DataSource = dbPath, ReadOnly = true };
+            using var connection = new SQLiteConnection(connectionString.ToString());
+            connection.Open();
+            using var transaction = connection.BeginTransaction();
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            // A temporary table shadows the original so filtering includes unsaved edits.
+            var columnSchema = connection.GetSchema("Columns", new[] { "main", null, table.TableName, null });
+            var columns = table.Columns.Cast<DataColumn>().ToArray();
+            var definitions = new List<string>();
+            foreach (var column in columns)
+            {
+                var schema = columnSchema.Rows.Cast<DataRow>().First(row =>
+                    string.Equals((string)row["COLUMN_NAME"], column.ColumnName, StringComparison.OrdinalIgnoreCase));
+                var declaredType = Convert.ToString(schema["DATA_TYPE"]) ?? "";
+                string affinity;
+                if (declaredType.Contains("INT", StringComparison.OrdinalIgnoreCase)) affinity = "INTEGER";
+                else if (declaredType.Contains("CHAR", StringComparison.OrdinalIgnoreCase)
+                    || declaredType.Contains("CLOB", StringComparison.OrdinalIgnoreCase)
+                    || declaredType.Contains("TEXT", StringComparison.OrdinalIgnoreCase)) affinity = "TEXT";
+                else if (declaredType.Length == 0 || declaredType.Contains("BLOB", StringComparison.OrdinalIgnoreCase)) affinity = "BLOB";
+                else if (declaredType.Contains("REAL", StringComparison.OrdinalIgnoreCase)
+                    || declaredType.Contains("FLOA", StringComparison.OrdinalIgnoreCase)
+                    || declaredType.Contains("DOUB", StringComparison.OrdinalIgnoreCase)) affinity = "REAL";
+                else affinity = "NUMERIC";
+                var collation = Convert.ToString(schema["COLLATION_NAME"]);
+                definitions.Add($"{QuoteIdentifier(column.ColumnName)} {affinity}"
+                    + (string.IsNullOrEmpty(collation) ? "" : $" COLLATE {QuoteIdentifier(collation)}"));
+            }
+            definitions.Add($"{rowId} INTEGER");
+            command.CommandText = $"CREATE TEMP TABLE {tableName} ({string.Join(", ", definitions)})";
+            command.ExecuteNonQuery();
+
+            var columnNames = string.Join(", ", columns.Select(column => QuoteIdentifier(column.ColumnName)));
+            var parameters = columns.Select((column, index) => "@value" + index).ToArray();
+            command.CommandText = $"INSERT INTO temp.{tableName} ({columnNames}, {rowId}) VALUES ({string.Join(", ", parameters)}, @rowId)";
+            foreach (var parameter in parameters)
+            {
+                command.Parameters.Add(new SQLiteParameter(parameter));
+            }
+            command.Parameters.Add(new SQLiteParameter("@rowId"));
+            var rows = new List<DataRow>();
+            foreach (DataRow row in table.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted) continue;
+                for (int i = 0; i < columns.Length; i++)
+                {
+                    command.Parameters[i].Value = row[columns[i]];
+                }
+                command.Parameters[columns.Length].Value = rows.Count;
+                command.ExecuteNonQuery();
+                rows.Add(row);
+            }
+
+            command.Parameters.Clear();
+            command.CommandText = $"SELECT {rowId} FROM temp.{tableName} WHERE ({filter})";
+            var matches = new HashSet<DataRow>();
+            using (var reader = command.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    matches.Add(rows[reader.GetInt32(0)]);
+                }
+            }
+            transaction.Commit();
+            return matches;
+        }
+
         public static void WriteTables(string path, IEnumerable<DataTable> tables)
         {
             foreach (var table in tables)

@@ -318,7 +318,7 @@ namespace SqliteEditor.Plugins.HeroRowEditPlugins
             PureNames.AddNewItemsWhile(() => PureNames.Count < 2);
             Illustrators.AddNewItemsWhile(() => Illustrators.Count < 2);
             VoiceActors.AddNewItemsWhile(() => VoiceActors.Count < 2);
-            Skills.AddNewItemsWhile(() => Skills.Count < 6);
+            Skills.AddNewItemsWhile(() => Skills.Count < 7);
             Sex.AddNewItemsWhile(() => Sex.Count < 2);
             Origin.AddNewItemsWhile(() => Origin.Count < 2);
 

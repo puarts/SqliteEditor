@@ -202,5 +202,12 @@ namespace SqliteEditor
                 }
             }
         }
+
+        private void DataTableGrid_AutoGeneratingColumn(object sender, DataGridAutoGeneratingColumnEventArgs e)
+        {
+            // ヘッダーの "_" が消えてしまう問題の対策
+            // (デフォルトだとアンダーバーがアクセステキストとして扱われてしまう)
+            e.Column.Header = new TextBlock { Text = e.Column.Header.ToString() };
+        }
     }
 }
