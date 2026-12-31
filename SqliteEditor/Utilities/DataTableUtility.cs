@@ -9,6 +9,24 @@ namespace SqliteEditor.Utilities
 {
     public static class DataTableUtility
     {
+        /// <summary>
+        /// 整数型の列なら「最大値 + 1」(値がなければ 1)を、それ以外の型なら null を返します。
+        /// </summary>
+        public static long? EstimateNewIntegerKey(DataTable table, string columnName)
+        {
+            var type = table.Columns[columnName]!.DataType;
+            if (type != typeof(long) && type != typeof(int) && type != typeof(short) && type != typeof(byte))
+            {
+                return null;
+            }
+
+            var values = table.Rows.Cast<DataRow>()
+                .Where(row => row.RowState != DataRowState.Deleted && row[columnName] is not DBNull)
+                .Select(row => Convert.ToInt64(row[columnName]))
+                .ToArray();
+            return values.Length == 0 ? 1 : values.Max() + 1;
+        }
+
         public static bool AreTablesEqual(DataTable dt1, DataTable dt2)
         {
             if (dt1 == null && dt2 != null) { return false; }

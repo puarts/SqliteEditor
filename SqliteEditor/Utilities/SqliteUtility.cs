@@ -14,7 +14,7 @@ namespace SqliteEditor.Utilities
 {
     public static class SqliteUtility
     {
-        public static void ExecuteNonQuery(string dbPath, string query)
+        public static int ExecuteNonQuery(string dbPath, string query)
         {
             // 接続先を指定
             var sqlConnectionSb = new SQLiteConnectionStringBuilder { DataSource = dbPath };
@@ -26,17 +26,42 @@ namespace SqliteEditor.Utilities
 
             // コマンドの実行処理
             command.CommandText = query;
-            command.ExecuteNonQuery();
-            //var value = command.ExecuteNonQuery();
-            //MessageBox.Show($"更新されたレコード数は {value} です。");
+            return command.ExecuteNonQuery();
         }
 
-        public static void UpdateRecord(string dbPath, string tableName, DataRow row, DataTable schema)
+        /// <summary>
+        /// 主キー(なければ id 列)が一致するレコードを更新し、更新件数を返します。
+        /// </summary>
+        public static int UpdateRecord(string dbPath, string tableName, DataRow row, DataTable schema)
         {
+            var keyColumns = schema.Rows.Cast<DataRow>()
+                .Where(x => Convert.ToInt64(x["pk"]) > 0)
+                .Select(x => (string)x["name"])
+                .ToList();
+            if (keyColumns.Count == 0 && FindIndexOfSpecifiedColumn(schema, "id") >= 0)
+            {
+                keyColumns.Add("id");
+            }
+            if (keyColumns.Count == 0)
+            {
+                throw new InvalidOperationException($"テーブル \"{tableName}\" には主キーも id 列もないため、更新対象を特定できません。");
+            }
+
+            var conditions = keyColumns.Select(name =>
+            {
+                var value = row[FindIndexOfSpecifiedColumn(schema, name)];
+                if (value is DBNull)
+                {
+                    throw new InvalidOperationException($"{name} が空のため、更新対象を特定できません。");
+                }
+                var literal = value is long or int or short or byte ? value.ToString() : ConvertSqliteCellValue(value);
+                return $"{name}={literal}";
+            });
+
             var cols = string.Join(",", EnumerateColumnNames(schema));
             var values = string.Join(",", row.ItemArray.Select(x => ConvertSqliteCellValue(x)));
-            var sql = $"UPDATE {tableName} set ({cols}) = ({values});";
-            SqliteUtility.ExecuteNonQuery(dbPath, sql);
+            var sql = $"UPDATE {tableName} set ({cols}) = ({values}) where {string.Join(" and ", conditions)};";
+            return ExecuteNonQuery(dbPath, sql);
         }
 
         public static void UpdateRecordById(

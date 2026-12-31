@@ -36,6 +36,11 @@ namespace SqliteEditor
             ViewModel.SaveApplicationSettings();
         }
 
+        private void LogBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            ((TextBox)sender).ScrollToEnd();
+        }
+
         private void DataTableGrid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)
         {
             if (!_isManualEditCommit)

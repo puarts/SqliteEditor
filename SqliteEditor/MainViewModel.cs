@@ -82,11 +82,22 @@ namespace SqliteEditor
                 if (rowView is null) return;
 
                 var selectedTable = SelectedTable.Value;
-                SqliteUtility.UpdateRecord(
-                    DatabasePath.ActualPath.Value,
-                    selectedTable.TableName,
-                    rowView.Row,
-                    selectedTable.Schema);
+                try
+                {
+                    var count = SqliteUtility.UpdateRecord(
+                        DatabasePath.ActualPath.Value,
+                        selectedTable.TableName,
+                        rowView.Row,
+                        selectedTable.Schema);
+                    if (count == 0)
+                    {
+                        WriteError("更新対象のレコードがDBにありません。上書き保存してください。");
+                    }
+                }
+                catch (Exception e)
+                {
+                    WriteError($"レコードの更新に失敗しました。\n{e.Message}\n{e.StackTrace}");
+                }
             }).AddTo(Disposer);
 
             _ = DuplicateCurrentRecordCommand.Subscribe(() =>
@@ -136,6 +147,7 @@ namespace SqliteEditor
                     }
                     catch (Exception e)
                     {
+                        selectedTable.DataTable.Rows.Remove(newRow);
                         WriteError($"データベースの変更処理が失敗しました。\n{e.Message}\n{e.StackTrace}");
                     }
                 }
@@ -537,14 +549,26 @@ namespace SqliteEditor
             {
                 _ = Task.Run(() =>
                 {
-                    SqliteUtility.WriteTables(path, dirtyTables.Select(x => x.DataTable));
+                    var hasError = false;
                     foreach (var table in dirtyTables)
                     {
-                        WriteLog($"テーブル \"{table.TableName}\" の内容を保存しました。");
-                        table.UpdateDirtySource();
+                        try
+                        {
+                            SqliteUtility.WriteTable(path, table.TableName, table.DataTable);
+                            WriteLog($"テーブル \"{table.TableName}\" の内容を保存しました。");
+                            table.UpdateDirtySource();
+                        }
+                        catch (Exception e)
+                        {
+                            hasError = true;
+                            WriteError($"テーブル \"{table.TableName}\" の保存に失敗しました。\n{e.Message}\n{e.StackTrace}");
+                        }
                     }
 
-                    WriteLog($"変更内容を保存しました。\"{path}\"");
+                    if (!hasError)
+                    {
+                        WriteLog($"変更内容を保存しました。\"{path}\"");
+                    }
                 });
             }
             else
@@ -601,32 +625,40 @@ namespace SqliteEditor
             }
             var newRow = dataTable.NewRow();
             string? primaryKeyName = FindPrimaryKeyColumnName(tableViewModel);
+            var needsKeyInput = false;
             if (primaryKeyName is not null)
             {
-                var newPkValue = EstimateNewRowPrimaryKeyValue(dataTable, primaryKeyName);
-                newRow[primaryKeyName] = newPkValue;
+                var newPkValue = DataTableUtility.EstimateNewIntegerKey(dataTable, primaryKeyName);
+                if (newPkValue is null)
+                {
+                    needsKeyInput = true;
+                }
+                else
+                {
+                    newRow[primaryKeyName] = newPkValue;
+                }
             }
 
             dataTable.Rows.Add(newRow);
+            if (needsKeyInput)
+            {
+                tableViewModel.UpdateDirty();
+                WriteLog($"主キー \"{primaryKeyName}\" は自動採番できないため、画面にのみ追加しました。値を入力してから上書き保存してください。");
+                return;
+            }
 
             var path = DatabasePath.Path.Value;
             var selectedTable = SelectedTable.Value;
-            SqliteUtility.AddRow(path, selectedTable.TableName, newRow);
-            //tableViewModel.UpdateDirty();
-        }
-
-        private static long EstimateNewRowPrimaryKeyValue(DataTable dataTable, string pkColName)
-        {
-            return EnumeratePrimaryKeyValues(dataTable, pkColName).Max() + 1;
-        }
-
-        private static IEnumerable<long> EnumeratePrimaryKeyValues(DataTable dataTable, string pkColName)
-        {
-            foreach (DataRow row in dataTable.Rows)
+            try
             {
-                var value = (long)row[pkColName];
-                yield return value;
+                SqliteUtility.AddRow(path, selectedTable.TableName, newRow);
             }
+            catch (Exception e)
+            {
+                dataTable.Rows.Remove(newRow);
+                WriteError($"レコードの追加に失敗しました。\n{e.Message}\n{e.StackTrace}");
+            }
+            //tableViewModel.UpdateDirty();
         }
 
         private static string? FindPrimaryKeyColumnName(TableViewModel tableViewModel)
@@ -652,23 +684,30 @@ namespace SqliteEditor
             }
 
             Tables.Clear();
-            foreach (var name in SqliteUtility.EnumerateTableNames(path))
+            try
             {
-                var table = SqliteUtility.ReadTable(path, $"select * from {name}", (m, e) => WriteError(m + "\n" + e.Message));
-                table.TableName = name;
-                if (table.Columns.Contains("id"))
+                foreach (var name in SqliteUtility.EnumerateTableNames(path))
                 {
-                    // デフォルトでは新しいものを上に表示したいのでid降順ソート
-                    table.DefaultView.Sort = "id DESC";
+                    var table = SqliteUtility.ReadTable(path, $"select * from {name}", (m, e) => WriteError(m + "\n" + e.Message));
+                    table.TableName = name;
+                    if (table.Columns.Contains("id"))
+                    {
+                        // デフォルトでは新しいものを上に表示したいのでid降順ソート
+                        table.DefaultView.Sort = "id DESC";
+                    }
+
+
+                    var schemaTable = SqliteUtility.GetTableSchema(path, name);
+                    Tables.Add(new TableViewModel(table, schemaTable, WriteError, this));
                 }
 
-
-                var schemaTable = SqliteUtility.GetTableSchema(path, name);
-                Tables.Add(new TableViewModel(table, schemaTable, WriteError, this));
+                SelectedTableIndex.Value = Tables.Any() ? 0 : -1;
+                WriteLog($"データベースを開きました。\"{path}\"");
             }
-
-            SelectedTableIndex.Value = Tables.Any() ? 0 : -1;
-            WriteLog($"データベースを開きました。\"{path}\"");
+            catch (Exception e)
+            {
+                WriteError($"データベースの読み込みに失敗しました。\n{e.Message}\n{e.StackTrace}");
+            }
         }
 
         private void ResetEditPluginViewModel(DataRowView? rowView)

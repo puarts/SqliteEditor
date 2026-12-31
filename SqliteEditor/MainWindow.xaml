@@ -118,9 +118,9 @@
                 Grid.Column="1"
                 Margin="2"
                 AutoGenerateColumns="True"
+                AutoGeneratingColumn="DataTableGrid_AutoGeneratingColumn"
                 CellEditEnding="DataTableGrid_CellEditEnding"
                 ColumnWidth="60"
-                AutoGeneratingColumn="DataTableGrid_AutoGeneratingColumn"
                 ItemsSource="{Binding SelectedTable.Value.FilteredRows}"
                 PreviewKeyDown="DataGrid_KeyDown"
                 SelectedItem="{Binding SelectedRow.Value}">
@@ -145,10 +145,13 @@
                 Grid.Column="1"
                 ItemsSource="{Binding SchemaTable.Value}" />-->
             <TextBox
+                Name="LogBox"
                 Grid.Row="3"
                 Grid.ColumnSpan="2"
                 Margin="2"
-                Text="{Binding Log.Value}" />
+                Text="{Binding Log.Value}"
+                TextChanged="LogBox_TextChanged"
+                VerticalScrollBarVisibility="Auto" />
         </Grid>
     </DockPanel>
 </Window>

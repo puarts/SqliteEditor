@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Data.SQLite;
 using System.Threading.Tasks;
 using System.Windows;
 
@@ -11,6 +12,15 @@ namespace SqliteEditor
     {
         private void Application_Startup(object sender, StartupEventArgs e)
         {
+            DispatcherUnhandledException += (_, args) =>
+            {
+                if (args.Exception is SQLiteException exception)
+                {
+                    MessageBox.Show($"SQLの実行に失敗しました。\n{exception.Message}", "エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+                    args.Handled = true;
+                }
+            };
+
             // Show splash window
             var splash = new SplashWindow();
             splash.Show();

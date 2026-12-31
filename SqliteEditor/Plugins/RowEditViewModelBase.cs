@@ -158,11 +158,18 @@ namespace SqliteEditor.Plugins
         {
             Application.Current.Dispatcher.InvokeAsync(() =>
             {
-                SqliteUtility.UpdateRecordById(
-                    _tableViewModel.DatabasePath,
-                    _tableViewModel.TableName,
-                    _source,
-                    _tableViewModel.Schema);
+                try
+                {
+                    SqliteUtility.UpdateRecordById(
+                        _tableViewModel.DatabasePath,
+                        _tableViewModel.TableName,
+                        _source,
+                        _tableViewModel.Schema);
+                }
+                catch (Exception e)
+                {
+                    MessageBox.Show($"レコードの更新に失敗しました。\n{e.Message}", "エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
             });
         }
 
