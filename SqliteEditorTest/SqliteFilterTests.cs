@@ -2,6 +2,7 @@ using FluentAssertions;
 using SqliteEditor;
 using SqliteEditor.Utilities;
 using SqliteEditorTest.Utilities;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Data;
 using System.Data.SQLite;
@@ -71,6 +72,65 @@ public class SqliteFilterTests
         matches.Should().BeEquivalentTo(new[] { table.Rows[0], table.Rows[1] });
         Action invalidFilter = () => SqliteUtility.SelectMatchingRows(path, table, "value IN (");
         invalidFilter.Should().Throw<SQLiteException>();
+    }
+
+    [TestMethod]
+    public void AddRowCommand_UpdatesGridAndDatabaseWithoutReopeningTable()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                using var directory = new ScopedDirectoryCreator();
+                var path = Path.Combine(directory.DirectoryPath, "add.db");
+                SQLiteConnection.CreateFile(path);
+                SqliteUtility.ExecuteNonQuery(path, "CREATE TABLE sample (id INTEGER PRIMARY KEY, name TEXT)");
+                SqliteUtility.ExecuteNonQuery(path, "INSERT INTO sample VALUES (1, 'First')");
+                var main = new MainViewModel();
+                main.DatabasePath.Path.Value = path;
+                var table = main.SelectedTable.Value;
+                var grid = new DataGrid { ItemsSource = table.FilteredRows };
+                grid.Items.OfType<DataRowView>().Count().Should().Be(1);
+                var selected = grid.Items.OfType<DataRowView>().Single();
+                grid.SelectedItem = selected;
+                var notifications = 0;
+                ((INotifyCollectionChanged)grid.Items).CollectionChanged += (_, _) => notifications++;
+
+                main.AddRowCommand.Execute();
+                var frame = new DispatcherFrame();
+                Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => frame.Continue = false));
+                Dispatcher.PushFrame(frame);
+
+                grid.Items.OfType<DataRowView>().Select(row => (long)row["id"]).Should().Equal(2, 1);
+                notifications.Should().BeGreaterThan(0);
+                grid.SelectedItem.Should().BeSameAs(selected);
+                SqliteUtility.ReadTable(path, "SELECT * FROM sample").Rows.Count.Should().Be(2);
+
+                var editable = (IEditableCollectionView)grid.Items;
+                editable.EditItem(grid.Items[0]);
+                notifications = 0;
+                main.AddRowCommand.Execute();
+                frame = new DispatcherFrame();
+                Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => frame.Continue = false));
+                Dispatcher.PushFrame(frame);
+                notifications.Should().Be(0);
+                editable.CommitEdit();
+                frame = new DispatcherFrame();
+                Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => frame.Continue = false));
+                Dispatcher.PushFrame(frame);
+                notifications.Should().BeGreaterThan(0);
+                grid.Items.OfType<DataRowView>().Select(row => (long)row["id"]).Should().Equal(3, 2, 1);
+            }
+            catch (Exception exception)
+            {
+                failure = exception;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
     [TestMethod]
